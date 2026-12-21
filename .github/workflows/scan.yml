@@ -1,0 +1,74 @@
+name: Website health scan
+
+# Runs the Java agent on GitHub's free runners and publishes the dashboard to GitHub Pages.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Site to scan
+        default: https://www.snapdeal.com
+      max_pages:
+        description: Internal pages to crawl
+        default: "3"
+      apk_url:
+        description: Optional direct download URL of the Android build to check
+        default: ""
+  schedule:
+    - cron: "0 3 * * *"   # daily, 03:00 UTC
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TARGET_URL: ${{ inputs.url || vars.TARGET_URL || 'https://www.snapdeal.com' }}
+      MAX_PAGES: ${{ inputs.max_pages || '3' }}
+      APK_URL: ${{ inputs.apk_url || vars.APK_URL || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build
+        run: mvn -B -q package -DskipTests
+
+      - name: Install Chromium
+        run: java -cp target/ai-website-health-api-monitoring-agent-1.0-SNAPSHOT.jar com.microsoft.playwright.CLI install --with-deps chromium
+
+      - name: Fetch Android build (optional)
+        if: env.APK_URL != ''
+        run: |
+          mkdir -p app
+          curl -fsSL --max-time 300 -o app/build.apk "$APK_URL"
+
+      - name: Scan
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        # The agent exits 1 when it finds HIGH issues; that is a result, not a workflow failure.
+        run: java -jar target/ai-website-health-api-monitoring-agent-1.0-SNAPSHOT.jar "$TARGET_URL" --max-pages "$MAX_PAGES" --out site || [ $? -eq 1 ]
+
+      - name: Check report exists
+        run: test -f site/index.html && test -f site/report-data.js
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

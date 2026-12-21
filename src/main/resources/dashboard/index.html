@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website Health Dashboard</title>
+<style>
+  :root {
+    --bg:#f3f5fb; --card:#ffffff; --text:#1b2236; --muted:#6b7590; --line:#e3e7f2; --soft:#f6f8fd;
+    --CRITICAL:#b3123b; --HIGH:#ef4444; --MEDIUM:#f59e0b; --LOW:#3b82f6; --ok:#10b981;
+    --grad1:#6366f1; --grad2:#06b6d4; --shadow:0 4px 18px rgba(30,40,90,.08);
+  }
+  :root[data-theme="dark"] {
+    --bg:#0e1220; --card:#171c2e; --text:#e8ebf7; --muted:#97a0bd; --line:#262d45; --soft:#1d2338;
+    --shadow:0 4px 18px rgba(0,0,0,.35);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  button, select, input { font:inherit; color:inherit; }
+  header { background:linear-gradient(120deg,var(--grad1),var(--grad2)); color:#fff; padding:22px 28px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between; }
+  header h1 { margin:0; font-size:21px; letter-spacing:.2px; }
+  header .sub { opacity:.9; font-size:12.5px; word-break:break-all; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .btn { background:rgba(255,255,255,.18); color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:8px; padding:6px 12px; cursor:pointer; transition:.15s; }
+  .btn:hover { background:rgba(255,255,255,.3); }
+  main { max-width:1200px; margin:0 auto; padding:22px 24px 70px; }
+  .grid { display:grid; gap:14px; }
+  .top { grid-template-columns:230px 1fr; margin-bottom:16px; }
+  @media (max-width:760px) { .top { grid-template-columns:1fr; } }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; box-shadow:var(--shadow); margin-bottom:16px; animation:fade .35s ease both; }
+  .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:0 0 10px; }
+  @keyframes fade { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  .score { text-align:center; }
+  .score svg { width:150px; height:150px; }
+  .score .label { font-weight:700; margin-top:2px; }
+  .cards { align-items:start; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; box-shadow:var(--shadow); transition:.15s; position:relative; overflow:hidden; }
+  .stat b { display:block; font-size:28px; line-height:1.15; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .sev { cursor:pointer; border-top:5px solid var(--c); }
+  .sev:hover { transform:translateY(-3px); }
+  .sev.active { background:linear-gradient(180deg,color-mix(in srgb,var(--c) 18%,var(--card)),var(--card)); outline:2px solid var(--c); }
+  .sev b { color:var(--c); }
+  .charts { grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+  .donutwrap { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  .legend div { display:flex; align-items:center; gap:8px; margin:3px 0; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--c); display:inline-block; }
+  .bar { display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--soft); }
+  .bar i { display:block; background:var(--c); }
+  .row { display:grid; grid-template-columns:130px 1fr 34px; gap:8px; align-items:center; margin:7px 0; font-size:13px; }
+  .row .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row.click { cursor:pointer; } .row.click:hover .name { color:var(--grad1); }
+  .hbar { height:10px; border-radius:5px; background:var(--soft); overflow:hidden; }
+  .hbar i { display:block; height:100%; background:linear-gradient(90deg,var(--grad1),var(--grad2)); border-radius:5px; }
+  pre.summary { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; font:inherit; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .tab { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer; transition:.15s; }
+  .tab:hover { border-color:var(--grad1); }
+  .tab.active { background:linear-gradient(120deg,var(--grad1),var(--grad2)); color:#fff; border-color:transparent; }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
+  .tools input[type=search], .tools select { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  .tools input[type=search] { flex:1; min-width:220px; }
+  .chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:4px 12px; cursor:pointer; font-size:12.5px; }
+  .chip.on { background:var(--text); color:var(--bg); border-color:var(--text); }
+  .mini { border:1px solid var(--line); background:var(--card); border-radius:8px; padding:5px 10px; cursor:pointer; font-size:12.5px; }
+  .mini:hover { border-color:var(--grad1); }
+  details.f { background:var(--card); border:1px solid var(--line); border-left:6px solid var(--c); border-radius:10px; margin-bottom:9px; box-shadow:var(--shadow); animation:fade .3s ease both; }
+  details.f[open] { background:linear-gradient(90deg,color-mix(in srgb,var(--c) 7%,var(--card)),var(--card) 40%); }
+  details.f > summary { padding:10px 14px; cursor:pointer; display:flex; gap:8px; align-items:center; flex-wrap:wrap; list-style:none; }
+  details.f > summary::-webkit-details-marker { display:none; }
+  details.f > summary::before { content:"\25B8"; color:var(--muted); transition:.15s; }
+  details.f[open] > summary::before { transform:rotate(90deg); }
+  .badge { font-size:11px; font-weight:700; color:#fff; background:var(--c); border-radius:5px; padding:1px 8px; letter-spacing:.4px; }
+  .tag { font-size:11px; color:var(--muted); background:var(--soft); border-radius:5px; padding:1px 7px; }
+  .grow { flex:1; min-width:120px; }
+  .body { padding:2px 16px 14px 18px; }
+  .kv { display:grid; grid-template-columns:120px 1fr; gap:4px 12px; margin-top:6px; }
+  .kv dt { color:var(--muted); font-size:12px; padding-top:2px; }
+  .kv dd { margin:0; word-break:break-word; }
+  .url { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; }
+  .loc { margin:3px 0; padding:6px 9px; background:var(--soft); border-left:3px solid var(--grad2); border-radius:4px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+  .fix { background:color-mix(in srgb,var(--ok) 12%,var(--card)); border-left:3px solid var(--ok); padding:6px 9px; border-radius:4px; }
+  .shot { width:260px; max-width:100%; border:1px solid var(--line); border-radius:8px; cursor:zoom-in; transition:.15s; }
+  .shot:hover { transform:scale(1.02); box-shadow:var(--shadow); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
+  th { color:var(--muted); font-weight:600; cursor:pointer; user-select:none; white-space:nowrap; position:sticky; top:0; background:var(--card); }
+  th:hover { color:var(--grad1); }
+  tbody tr:hover { background:var(--soft); }
+  .pill { display:inline-block; min-width:42px; text-align:center; border-radius:999px; padding:1px 9px; font-size:12px; font-weight:700; color:#fff; background:var(--c); }
+  .timebar { display:inline-block; height:8px; border-radius:4px; background:var(--c); vertical-align:middle; margin-right:6px; }
+  .guide summary { cursor:pointer; font-weight:600; }
+  .gline { display:flex; gap:10px; align-items:baseline; margin:8px 0; }
+  .gline .badge { min-width:72px; text-align:center; }
+  .empty { color:var(--muted); padding:30px; text-align:center; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:8px 16px; border-radius:8px; opacity:0; transition:.25s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  #lightbox { position:fixed; inset:0; background:rgba(5,8,20,.88); display:none; align-items:center; justify-content:center; z-index:50; cursor:zoom-out; }
+  #lightbox.on { display:flex; }
+  #lightbox img { max-width:94vw; max-height:92vh; border-radius:8px; }
+  @media print {
+    header .actions, .tabs, .tools, .btn, .mini { display:none !important; }
+    body { background:#fff; } .panel, details.f, .stat { box-shadow:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Website Health Dashboard</h1>
+    <div class="sub" id="meta">Loading report...</div>
+  </div>
+  <div class="actions">
+    <button class="btn" id="theme" title="Switch light/dark">Dark mode</button>
+    <button class="btn" id="csv">Export CSV</button>
+    <button class="btn" id="print">Print / PDF</button>
+    <label class="btn">Open report.json <input type="file" id="file" accept=".json,application/json" hidden></label>
+  </div>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+<div id="lightbox"><img alt="Screenshot"></div>
+
+<script src="report-data.js"></script>
+<script>
+(function () {
+  "use strict";
+  var SEV = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+  var WEIGHT = { CRITICAL: 25, HIGH: 8, MEDIUM: 3, LOW: 1 };
+  var PLATFORM = { WEB: "Web (desktop)", MOBILE_WEB: "Mobile web", APP: "Mobile app build" };
+  var state, R;
+
+  // Report data comes from scanned sites: it is only ever inserted as text, never as HTML.
+  function el(tag, text, cls, attrs) {
+    var e = document.createElement(tag);
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    if (cls) e.className = cls;
+    if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    return e;
+  }
+  function add(p) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) p.appendChild(arguments[i]); return p; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function label(p) { return PLATFORM[p] || p || "-"; }
+  function color(s) { return "var(--" + s + ")"; }
+  function uniq(a) { return a.filter(function (v, i) { return v && a.indexOf(v) === i; }); }
+  function host(u) { try { return new URL(u).hostname; } catch (e) { return ""; } }
+  function safeHref(u) { return /^https?:\/\//i.test(u) ? u : null; }
+  function toast(msg) {
+    var t = document.getElementById("toast");
+    t.textContent = msg; t.classList.add("show");
+    setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+  function copy(text) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast("Copied"); }, function () { toast("Copy failed"); });
+  }
+  function score(findings) {
+    var pen = findings.reduce(function (a, f) { return a + (WEIGHT[f.severity] || 0); }, 0);
+    return Math.round(100 / (1 + pen / 40));
+  }
+  function scoreColor(s) { return s >= 80 ? "#10b981" : s >= 50 ? "#f59e0b" : "#ef4444"; }
+  function scoreLabel(s) { return s >= 80 ? "Healthy" : s >= 50 ? "Needs attention" : "Critical"; }
+
+  function ring(s) {
+    var NS = "http://www.w3.org/2000/svg", r = 60, c = 2 * Math.PI * r;
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 150 150");
+    function circle(stroke, dash) {
+      var e = document.createElementNS(NS, "circle");
+      e.setAttribute("cx", 75); e.setAttribute("cy", 75); e.setAttribute("r", r);
+      e.setAttribute("fill", "none"); e.setAttribute("stroke-width", 13); e.setAttribute("stroke", stroke);
+      e.setAttribute("stroke-linecap", "round");
+      e.setAttribute("transform", "rotate(-90 75 75)");
+      if (dash !== undefined) {
+        e.setAttribute("stroke-dasharray", dash + " " + c);
+        e.style.transition = "stroke-dasharray 1s ease";
+      }
+      return e;
+    }
+    svg.appendChild(circle("rgba(128,140,180,.2)"));
+    var arc = circle(scoreColor(s), 0);
+    svg.appendChild(arc);
+    setTimeout(function () { arc.setAttribute("stroke-dasharray", (c * s / 100) + " " + c); }, 50);
+    var t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 75); t.setAttribute("y", 85); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-size", "34"); t.setAttribute("font-weight", "700"); t.setAttribute("fill", "currentColor");
+    t.textContent = s;
+    svg.appendChild(t);
+    return svg;
+  }
+
+  function donut(counts) {
+    var NS = "http://www.w3.org/2000/svg", r = 50, c = 2 * Math.PI * r;
+    var total = SEV.reduce(function (a, s) { return a + (counts[s] || 0); }, 0);
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 130 130"); svg.setAttribute("width", 130); svg.setAttribute("height", 130);
+    var off = 0;
+    SEV.forEach(function (s) {
+      var n = counts[s] || 0;
+      if (!n) return;
+      var len = c * n / total;
+      var e = document.createElementNS(NS, "circle");
+      e.setAttribute("cx", 65); e.setAttribute("cy", 65); e.setAttribute("r", r);
+      e.setAttribute("fill", "none"); e.setAttribute("stroke-width", 22);
+      e.setAttribute("stroke", getComputedStyle(document.documentElement).getPropertyValue("--" + s).trim());
+      e.setAttribute("stroke-dasharray", len + " " + (c - len));
+      e.setAttribute("stroke-dashoffset", -off);
+      e.setAttribute("transform", "rotate(-90 65 65)");
+      e.style.cursor = "pointer";
+      e.addEventListener("click", function () { state.sev = state.sev === s ? "" : s; state.tab = "findings"; render(); });
+      var title = document.createElementNS(NS, "title"); title.textContent = s + ": " + n; e.appendChild(title);
+      svg.appendChild(e);
+      off += len;
+    });
+    var t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 65); t.setAttribute("y", 72); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-size", "24"); t.setAttribute("font-weight", "700"); t.setAttribute("fill", "currentColor");
+    t.textContent = total;
+    svg.appendChild(t);
+    return svg;
+  }
+
+  function load(data) {
+    R = data;
+    state = { sev: "", platform: "", category: "", q: "", tab: "findings", sort: "severity", broken: true, tsort: null };
+    render();
+  }
+
+  function render() {
+    var main = document.getElementById("main");
+    clear(main);
+    var f = R.findings || [];
+    document.getElementById("meta").textContent = R.target + "   |   scanned " + R.startedAt + "   |   " + (R.durationMs / 1000).toFixed(1) + " s";
+
+    var counts = {};
+    f.forEach(function (x) { counts[x.severity] = (counts[x.severity] || 0) + 1; });
+    var s = score(f);
+
+    // Top row: score + severity cards
+    var top = el("div", null, "grid top");
+    var sc = el("div", null, "panel score");
+    add(sc, el("h2", "Health score"), ring(s), el("div", scoreLabel(s), "label"));
+    sc.querySelector(".label").style.color = scoreColor(s);
+    var cards = el("div", null, "grid cards");
+    SEV.forEach(function (sv) {
+      var c = el("div", null, "stat sev" + (state.sev === sv ? " active" : ""));
+      c.style.setProperty("--c", color(sv));
+      add(c, el("b", counts[sv] || 0), el("span", sv));
+      if (R.severityGuide && R.severityGuide[sv]) c.title = R.severityGuide[sv];
+      c.addEventListener("click", function () { state.sev = state.sev === sv ? "" : sv; state.tab = "findings"; render(); });
+      cards.appendChild(c);
+    });
+    var broken = (R.links || []).filter(isBroken).length;
+    [["Links checked", (R.links || []).length], ["Broken links", broken], ["API calls", (R.apiCalls || []).length]]
+      .forEach(function (p) { add(cards, add(el("div", null, "stat"), el("b", p[1]), el("span", p[0]))); });
+    add(top, sc, cards);
+    main.appendChild(top);
+
+    main.appendChild(charts(f, counts));
+
+    if (R.severityGuide) {
+      var gd = el("details", null, "panel guide");
+      gd.appendChild(el("summary", "What do CRITICAL, HIGH, MEDIUM and LOW mean?"));
+      SEV.forEach(function (sv) {
+        if (!R.severityGuide[sv]) return;
+        var line = el("div", null, "gline");
+        var b = el("span", sv, "badge"); b.style.setProperty("--c", color(sv));
+        add(line, b, el("span", R.severityGuide[sv]));
+        gd.appendChild(line);
+      });
+      gd.appendChild(el("div", "A failing web link that matches a deep link registered by the Android build is labelled APP_ONLY and rated LOW, because the product may open only in the app.", "tag"));
+      main.appendChild(gd);
+    }
+
+    if (R.summary) {
+      main.appendChild(add(el("div", null, "panel"),
+        el("h2", "Summary" + (R.aiUsed ? " (AI-generated)" : "")), el("pre", R.summary, "summary")));
+    }
+
+    var tabs = el("div", null, "tabs");
+    [["findings", "Findings (" + f.length + ")"], ["api", "API calls (" + (R.apiCalls || []).length + ")"],
+     ["links", "Links (" + (R.links || []).length + ")"], ["builds", "App builds (" + (R.appBuilds || []).length + ")"],
+     ["notes", "Notes (" + (R.notes || []).length + ")"]].forEach(function (t) {
+      var b = el("button", t[1], "tab" + (state.tab === t[0] ? " active" : ""));
+      b.addEventListener("click", function () { state.tab = t[0]; render(); });
+      tabs.appendChild(b);
+    });
+    main.appendChild(tabs);
+    main.appendChild(view());
+  }
+
+  function isBroken(l) { return l.errorType || l.status >= 400; }
+
+  function charts(f, counts) {
+    var g = el("div", null, "grid charts");
+
+    var p1 = el("div", null, "panel");
+    add(p1, el("h2", "Severity mix"));
+    var wrap = el("div", null, "donutwrap");
+    var legend = el("div", null, "legend");
+    SEV.forEach(function (s) {
+      var d = el("div"); var dot = el("span", null, "dot"); dot.style.setProperty("--c", color(s));
+      add(d, dot, el("span", s + "  " + (counts[s] || 0)));
+      legend.appendChild(d);
+    });
+    add(wrap, donut(counts), legend);
+    p1.appendChild(wrap);
+
+    var p2 = el("div", null, "panel");
+    add(p2, el("h2", "By platform"));
+    (R.sections || []).forEach(function (sec) {
+      var list = f.filter(function (x) { return x.platform === sec.platform; });
+      var row = el("div", null, "row click");
+      var bar = el("div", null, "bar");
+      SEV.forEach(function (s) {
+        var n = list.filter(function (x) { return x.severity === s; }).length;
+        if (!n) return;
+        var seg = el("i", null, null, { title: s + ": " + n });
+        seg.style.setProperty("--c", color(s)); seg.style.width = (100 * n / Math.max(list.length, 1)) + "%";
+        bar.appendChild(seg);
+      });
+      add(row, el("span", label(sec.platform), "name"), bar, el("span", list.length));
+      row.addEventListener("click", function () { state.platform = sec.platform; state.tab = "findings"; render(); });
+      p2.appendChild(row);
+    });
+    if (!(R.sections || []).length) p2.appendChild(el("div", "No sections.", "empty"));
+
+    var p3 = el("div", null, "panel");
+    add(p3, el("h2", "Hosts with most issues"));
+    var byHost = {};
+    f.forEach(function (x) { var h = host(x.url); if (h) byHost[h] = (byHost[h] || 0) + 1; });
+    var hosts = Object.keys(byHost).sort(function (a, b) { return byHost[b] - byHost[a]; }).slice(0, 6);
+    var max = hosts.length ? byHost[hosts[0]] : 1;
+    hosts.forEach(function (h) {
+      var row = el("div", null, "row click");
+      var hb = el("div", null, "hbar"); var i = el("i"); i.style.width = (100 * byHost[h] / max) + "%"; hb.appendChild(i);
+      add(row, el("span", h, "name", { title: h }), hb, el("span", byHost[h]));
+      row.addEventListener("click", function () { state.q = h; state.tab = "findings"; render(); });
+      p3.appendChild(row);
+    });
+    if (!hosts.length) p3.appendChild(el("div", "Nothing to show.", "empty"));
+
+    return add(g, p1, p2, p3);
+  }
+
+  function view() {
+    var wrap = el("div");
+    if (state.tab === "builds") {
+      if (!(R.appBuilds || []).length) return add(wrap, el("div", "No app build was scanned. Put an .apk/.ipa in the app folder or use --app.", "empty"));
+      R.appBuilds.forEach(function (b) { wrap.appendChild(add(el("div", null, "panel"), el("div", b.replace(/\*\*/g, "")))); });
+      return wrap;
+    }
+    if (state.tab === "notes") {
+      if (!(R.notes || []).length) return add(wrap, el("div", "No notes.", "empty"));
+      R.notes.forEach(function (n) { wrap.appendChild(add(el("div", null, "panel"), el("div", n))); });
+      return wrap;
+    }
+    wrap.appendChild(tools());
+    listHost = el("div");
+    wrap.appendChild(listHost);
+    renderList();
+    return wrap;
+  }
+
+  var listHost;
+  function tools() {
+    var t = el("div", null, "tools");
+    var q = el("input", null, null, { type: "search", placeholder: "Search  ( / )  URL, title, cause, script...", id: "q" });
+    q.value = state.q;
+    q.addEventListener("input", function () { state.q = q.value; renderList(); });
+    t.appendChild(q);
+
+    var platforms = uniq((R.findings || []).concat(R.apiCalls || [], R.links || []).map(function (x) { return x.platform; }));
+    [["", "All"]].concat(platforms.map(function (p) { return [p, label(p)]; })).forEach(function (p) {
+      var c = el("button", p[1], "chip" + (state.platform === p[0] ? " on" : ""));
+      c.addEventListener("click", function () { state.platform = p[0]; render(); });
+      t.appendChild(c);
+    });
+
+    if (state.tab === "findings") {
+      var cats = uniq((R.findings || []).map(function (x) { return x.category; }));
+      var sel = el("select");
+      sel.appendChild(el("option", "All categories", null, { value: "" }));
+      cats.forEach(function (c) { var o = el("option", c, null, { value: c }); if (c === state.category) o.selected = true; sel.appendChild(o); });
+      sel.addEventListener("change", function () { state.category = sel.value; renderList(); });
+      var so = el("select");
+      [["severity", "Sort: severity"], ["platform", "Sort: platform"], ["url", "Sort: URL"]].forEach(function (o) {
+        var op = el("option", o[1], null, { value: o[0] }); if (o[0] === state.sort) op.selected = true; so.appendChild(op);
+      });
+      so.addEventListener("change", function () { state.sort = so.value; renderList(); });
+      var open = el("button", "Expand all", "mini"), shut = el("button", "Collapse all", "mini");
+      open.addEventListener("click", function () { toggleAll(true); });
+      shut.addEventListener("click", function () { toggleAll(false); });
+      add(t, sel, so, open, shut);
+      if (state.sev) {
+        var clr = el("button", "Clear " + state.sev + " filter \u2715", "mini");
+        clr.addEventListener("click", function () { state.sev = ""; render(); });
+        t.appendChild(clr);
+      }
+    }
+    if (state.tab === "links") {
+      var cb = el("label", null, "mini");
+      var box = el("input", null, null, { type: "checkbox" });
+      box.checked = state.broken;
+      box.addEventListener("change", function () { state.broken = box.checked; renderList(); });
+      add(cb, box, document.createTextNode(" Broken only"));
+      t.appendChild(cb);
+    }
+    return t;
+  }
+
+  function toggleAll(open) {
+    listHost.querySelectorAll("details").forEach(function (d) { d.open = open; });
+  }
+
+  function match(o, fields) {
+    if (state.platform && o.platform !== state.platform) return false;
+    if (!state.q) return true;
+    var q = state.q.toLowerCase();
+    return fields.some(function (k) {
+      var v = o[k];
+      return (Array.isArray(v) ? v.join(" ") : String(v || "")).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function filteredFindings() {
+    var order = {}; SEV.forEach(function (s, i) { order[s] = i; });
+    var items = (R.findings || []).filter(function (x) {
+      return (!state.sev || x.severity === state.sev) && (!state.category || x.category === state.category) &&
+        match(x, ["title", "url", "evidence", "rootCause", "recommendation", "locations", "category"]);
+    });
+    items.sort(function (a, b) {
+      if (state.sort === "url") return String(a.url).localeCompare(String(b.url));
+      if (state.sort === "platform") return String(a.platform).localeCompare(String(b.platform)) || order[a.severity] - order[b.severity];
+      return order[a.severity] - order[b.severity] || String(a.url).localeCompare(String(b.url));
+    });
+    return items;
+  }
+
+  function renderList() {
+    clear(listHost);
+    if (state.tab === "findings") {
+      var items = filteredFindings();
+      if (!items.length) return listHost.appendChild(el("div", R.findings && R.findings.length ? "No findings match the filters." : "No issues found. \uD83C\uDF89", "empty"));
+      listHost.appendChild(el("div", items.length + " finding(s)", "sub-count"));
+      items.forEach(function (x, i) { listHost.appendChild(finding(x, i)); });
+    } else if (state.tab === "api") {
+      var calls = (R.apiCalls || []).filter(function (c) { return match(c, ["url", "method", "failure", "initiator"]); });
+      if (!calls.length) return listHost.appendChild(el("div", "No API calls captured. Browser mode is needed for this.", "empty"));
+      listHost.appendChild(add(el("div", null, "panel"), sortable(["Platform", "Method", "URL", "Status", "Time (ms)", "Called from"],
+        calls.map(function (c) {
+          var bad = c.failure || c.status >= 400;
+          var st = el("span", c.failure ? "FAILED" : c.status, "pill"); st.style.setProperty("--c", bad ? color("HIGH") : color("ok"));
+          return { cells: [label(c.platform), c.method, el("span", c.url, "url"), st, timeCell(c.durationMs), c.initiator || "-"],
+                   keys: [label(c.platform), c.method, c.url, c.failure ? 999 : c.status, c.durationMs, c.initiator || ""] };
+        }))));
+    } else if (state.tab === "links") {
+      var links = (R.links || []).filter(function (l) { return (!state.broken || isBroken(l)) && match(l, ["url", "sourcePage", "errorType"]); });
+      if (!links.length) return listHost.appendChild(el("div", state.broken ? "No broken links. \uD83C\uDF89" : "No links.", "empty"));
+      listHost.appendChild(add(el("div", null, "panel"), sortable(["Platform", "URL", "Found on", "Result", "Time (ms)"],
+        links.slice(0, 1500).map(function (l) {
+          var bad = isBroken(l);
+          var st = el("span", l.errorType || l.status, "pill"); st.style.setProperty("--c", bad ? color("HIGH") : color("ok"));
+          return { cells: [label(l.platform), el("span", l.url, "url"), l.sourcePage, st, timeCell(l.durationMs)],
+                   keys: [label(l.platform), l.url, l.sourcePage, l.errorType || l.status, l.durationMs] };
+        }))));
+    }
+  }
+
+  function timeCell(ms) {
+    if (ms < 0) return "-";
+    var s = el("span");
+    var b = el("span", null, "timebar");
+    b.style.setProperty("--c", ms < 500 ? color("ok") : ms < 1500 ? color("MEDIUM") : color("HIGH"));
+    b.style.width = Math.min(80, Math.max(3, ms / 40)) + "px";
+    return add(s, b, document.createTextNode(String(ms)));
+  }
+
+  // rows: [{cells:[text|Node], keys:[sortable value]}]; header click sorts.
+  function sortable(headers, rows) {
+    var t = el("table"), thead = el("thead"), tr = el("tr"), tb = el("tbody");
+    var dir = 1, col = -1;
+    function fill() {
+      clear(tb);
+      rows.forEach(function (r) {
+        var row = el("tr");
+        r.cells.forEach(function (c) { row.appendChild(c instanceof Node ? add(el("td"), c) : el("td", c)); });
+        tb.appendChild(row);
+      });
+    }
+    headers.forEach(function (h, i) {
+      var th = el("th", h);
+      th.addEventListener("click", function () {
+        dir = col === i ? -dir : 1; col = i;
+        rows.sort(function (a, b) {
+          var x = a.keys[i], y = b.keys[i];
+          return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
+        });
+        fill();
+      });
+      tr.appendChild(th);
+    });
+    fill();
+    return add(t, add(thead, tr), tb);
+  }
+
+  function finding(x, idx) {
+    var d = el("details", null, "f");
+    d.style.setProperty("--c", color(x.severity));
+    d.style.animationDelay = Math.min(idx, 12) * 25 + "ms";
+    var s = el("summary");
+    var b = el("span", x.severity, "badge"); b.style.setProperty("--c", color(x.severity));
+    add(s, b, el("strong", x.title, "grow"), el("span", x.category, "tag"), el("span", label(x.platform), "tag"));
+    var body = el("div", null, "body");
+    var kv = el("dl", null, "kv");
+    function row(k, v, cls) { if (v) add(kv, el("dt", k), add(el("dd"), typeof v === "string" ? el("span", v, cls || "") : v)); }
+
+    var urlNode = el("span");
+    var href = safeHref(x.url);
+    add(urlNode, href ? el("a", x.url, "url", { href: href, target: "_blank", rel: "noopener noreferrer" }) : el("span", x.url, "url"));
+    var cp = el("button", "Copy", "mini"); cp.style.marginLeft = "8px";
+    cp.addEventListener("click", function (e) { e.preventDefault(); copy(x.url); });
+    urlNode.appendChild(cp);
+    row("URL", urlNode);
+    row("Found on page", x.sourcePage && x.sourcePage !== x.url ? x.sourcePage : "", "url");
+    row("Evidence", x.evidence);
+    if (x.locations && x.locations.length) {
+      var lw = el("div");
+      x.locations.forEach(function (l) { lw.appendChild(el("div", l, "loc")); });
+      row("Where it comes from", lw);
+    }
+    row("Root cause", x.rootCause);
+    row("Fix", x.recommendation ? el("div", x.recommendation, "fix") : null);
+    // Screenshot paths are generated by the agent; accept only that exact shape.
+    if (x.screenshot && /^screenshots\/[a-z_]+\/[\w.-]+\.png$/.test(x.screenshot)) {
+      var img = el("img", null, "shot", { src: x.screenshot, alt: "Screenshot for " + x.title, loading: "lazy", title: "Click to enlarge" });
+      img.addEventListener("click", function () { zoom(x.screenshot); });
+      row("Screenshot", add(el("div"), img, el("div", "Problem element is outlined in red and highlighted in yellow.", "tag")));
+    }
+    body.appendChild(kv);
+    return add(d, s, body);
+  }
+
+  function zoom(src) {
+    var lb = document.getElementById("lightbox");
+    lb.querySelector("img").src = src;
+    lb.classList.add("on");
+  }
+  document.getElementById("lightbox").addEventListener("click", function () { this.classList.remove("on"); });
+
+  function csvCell(v) {
+    var s = Array.isArray(v) ? v.join(" || ") : String(v === undefined || v === null ? "" : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // keep spreadsheets from running cell contents as formulas
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  function exportCsv() {
+    var cols = ["platform", "severity", "category", "title", "url", "sourcePage", "evidence", "rootCause", "recommendation", "locations", "screenshot"];
+    var rows = [cols.join(",")];
+    (R.findings || []).forEach(function (f) { rows.push(cols.map(function (c) { return csvCell(f[c]); }).join(",")); });
+    var a = el("a", null, null, { href: URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" })), download: "findings.csv" });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function setTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("wh-theme", t); } catch (e) { /* storage may be blocked on file:// */ }
+    document.getElementById("theme").textContent = t === "dark" ? "Light mode" : "Dark mode";
+    if (R) render();
+  }
+
+  document.getElementById("theme").addEventListener("click", function () {
+    setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  document.getElementById("csv").addEventListener("click", function () { if (R) exportCsv(); });
+  document.getElementById("print").addEventListener("click", function () {
+    document.querySelectorAll("details").forEach(function (d) { d.open = true; });
+    window.print();
+  });
+  document.getElementById("file").addEventListener("change", function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try { load(JSON.parse(rd.result)); } catch (err) { alert("Not a valid report.json: " + err.message); }
+    };
+    rd.readAsText(f);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") document.getElementById("lightbox").classList.remove("on");
+    var q = document.getElementById("q");
+    if (e.key === "/" && q && document.activeElement !== q) { e.preventDefault(); q.focus(); }
+  });
+
+  var saved = null;
+  try { saved = localStorage.getItem("wh-theme"); } catch (e) { /* ignore */ }
+  var dark = saved ? saved === "dark" : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  document.getElementById("theme").textContent = dark ? "Light mode" : "Dark mode";
+
+  if (window.REPORT) {
+    load(window.REPORT);
+  } else {
+    document.getElementById("meta").textContent = "No report loaded.";
+    document.getElementById("main").appendChild(el("div", "No report-data.js found next to this page. Use \"Open report.json\" above.", "empty"));
+  }
+})();
+</script>
+</body>
+</html>
