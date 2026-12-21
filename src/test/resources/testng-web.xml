@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="Web health" verbose="1">
+    <listeners><listener class-name="org.example.selenium.ScreenshotListener"/></listeners>
+    <test name="Web (desktop)">
+        <parameter name="device" value="desktop"/>
+        <classes>
+            <class name="org.example.selenium.SessionSetup"/>
+            <class name="org.example.selenium.PageLoadTest"/>
+            <class name="org.example.selenium.BrokenLinksTest"/>
+            <class name="org.example.selenium.ApiTrafficTest"/>
+        </classes>
+    </test>
+</suite>

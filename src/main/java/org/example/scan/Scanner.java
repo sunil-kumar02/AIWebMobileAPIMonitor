@@ -1,6 +1,7 @@
 package org.example.scan;
 
 import org.example.analysis.AiSummarizer;
+import org.example.device.DeviceRunner;
 import org.example.analysis.ApiValidator;
 import org.example.analysis.FindingFactory;
 import org.example.model.ApiCall;
@@ -74,9 +75,28 @@ public final class Scanner {
                 notes.add("App section skipped: " + cfg.appDir().toAbsolutePath() + " does not exist.");
             }
         }
+        Section deviceSection = null;
+        if (cfg.device() != null) {
+            if (cfg.appDir() != null && (Files.isDirectory(cfg.appDir()) || Files.isRegularFile(cfg.appDir()))) {
+                DeviceRunner.Output d = DeviceRunner.run(cfg.appDir(), cfg.device(), cfg.outDir(), HostScope.root(cfg.url()));
+                List<Finding> f = new ArrayList<>(d.findings());
+                f.removeIf(x -> (x.category().equals("DEVICE_NET")) && !HostScope.allows(x.url(), Platform.DEVICE, cfg.url()));
+                f.addAll(correlate(f));
+                List<ApiCall> deviceCalls = d.apiCalls().stream()
+                        .filter(c -> HostScope.allows(c.url(), Platform.DEVICE, cfg.url())).toList();
+                if (!d.builds().isEmpty() || !f.isEmpty()) {
+                    deviceSection = new Section(Platform.DEVICE, 1, List.of(), deviceCalls, f);
+                }
+                appBuilds.addAll(d.builds());
+                notes.addAll(d.notes());
+            } else {
+                notes.add("Device section skipped: no app build at " + (cfg.appDir() == null ? "(none)" : cfg.appDir().toAbsolutePath()) + ".");
+            }
+        }
         if (cfg.runWeb()) sections.add(scanSite(Platform.WEB, Device.DESKTOP, checker, validator, notes, deepLinks));
         if (cfg.runMobileWeb()) sections.add(scanSite(Platform.MOBILE_WEB, Device.MOBILE, checker, validator, notes, deepLinks));
         if (appSection != null) sections.add(appSection);
+        if (deviceSection != null) sections.add(deviceSection);
         if (deepLinks.isEmpty() && (cfg.runWeb() || cfg.runMobileWeb())
                 && sections.stream().flatMap(x -> x.findings().stream()).anyMatch(f -> f.category().equals("BROKEN_LINK")
                 && f.evidence().startsWith("HTTP 4"))) {
@@ -95,9 +115,10 @@ public final class Scanner {
             sec.findings().forEach(f -> findings.add(f.withPlatform(sec.platform())));
             stats.add(new SectionStats(sec.platform(), sec.pages(), sec.links().size(),
                     (int) sec.links().stream().filter(LinkResult::broken).count(), sec.apiCalls().size(), sec.findings().size()));
-            if (sec.platform() != Platform.APP) pages += sec.pages();
+            if (sec.platform() == Platform.WEB || sec.platform() == Platform.MOBILE_WEB) pages += sec.pages();
         }
         findings.sort(Comparator.comparing(Finding::severity).thenComparing(Finding::category).thenComparing(Finding::url));
+        if (cfg.device() != null) attachDeviceShots(findings, notes);
 
         ScanResult result = new ScanResult(cfg.url(), started, System.currentTimeMillis() - t0, pages,
                 links, apiCalls, findings, notes, stats, appBuilds);
@@ -107,6 +128,21 @@ public final class Scanner {
     }
 
     private static final int MAX_LINK_SHOTS = 25;
+    private static final int MAX_DEVICE_SHOTS = 20;
+
+    /** Opens the most severe failing URLs on the running emulator/phone and attaches what the device shows. */
+    private void attachDeviceShots(List<Finding> findings, List<String> notes) {
+        Set<String> urls = new java.util.LinkedHashSet<>();
+        for (Finding f : findings) {
+            boolean failing = switch (f.category()) {
+                case "BROKEN_LINK", "APP_ONLY", "APP_LINK", "API" -> true;
+                default -> f.title().startsWith("App endpoint unhealthy");
+            };
+            if (failing && f.url() != null && f.url().startsWith("http") && urls.size() < MAX_DEVICE_SHOTS) urls.add(f.url());
+        }
+        Map<String, String> shots = DeviceRunner.openUrls(cfg.device(), cfg.outDir(), new ArrayList<>(urls), notes);
+        findings.replaceAll(f -> shots.containsKey(f.url()) ? f.withDeviceScreenshot(shots.get(f.url())) : f);
+    }
 
     private Section scanSite(Platform platform, Device device, LinkChecker checker, ApiValidator validator,
                              List<String> notes, List<AppDeepLinks.Rule> deepLinks) throws Exception {
@@ -117,13 +153,12 @@ public final class Scanner {
         Map<String, List<String>> consoleByPage = new HashMap<>();
         Map<String, String> pageShots = new HashMap<>();
 
-        String targetHost = canonicalHost(cfg.url());
         String key = platform.name().toLowerCase();
         int pages = 0;
         List<LinkResult> links;
 
         try (PageLoader loader = openLoader(checker, device, platform, notes)) {
-            Deque<String> queue = new ArrayDeque<>(List.of(cfg.url()));
+            Deque<String> queue = new ArrayDeque<>(List.of(HostScope.start(cfg.url(), platform)));
             Set<String> visited = new HashSet<>();
             while (!queue.isEmpty() && pages < cfg.maxPages()) {
                 String url = queue.poll();
@@ -155,6 +190,7 @@ public final class Scanner {
                             .withDetails(List.of("Page: " + url), snap.screenshot()));
                 }
                 for (ApiCall c : snap.apiCalls()) {
+                    if (!HostScope.allows(c.url(), platform, cfg.url())) continue;
                     if (apiSeen.add(c.method() + " " + c.url() + " " + c.status() + " " + c.failure())) apiCalls.add(c);
                 }
                 LinkExtractor.occurrences(snap.html(), snap.url(), url).forEach((link, occ) -> {
@@ -162,11 +198,12 @@ public final class Scanner {
                     for (LinkExtractor.Occurrence o : occ) if (list.size() < 5) list.add(o);
                 });
                 for (String a : LinkExtractor.anchors(snap.html(), snap.url())) {
-                    if (canonicalHost(a).equals(targetHost) && !visited.contains(a)) queue.add(a);
+                    if (HostScope.allows(a, platform, cfg.url()) && !visited.contains(a)) queue.add(a);
                 }
             }
 
-            links = checkLinks(checker, linkSources, targetHost);
+            linkSources.keySet().removeIf(u -> !HostScope.allows(u, platform, cfg.url()));
+            links = checkLinks(checker, linkSources);
 
             // Highlighted screenshots of the elements that point at broken links, so the caller is easy to find.
             List<PageLoader.Shot> shots = new ArrayList<>();
@@ -239,13 +276,13 @@ public final class Scanner {
         return new HttpPageLoader(checker.client(), cfg.timeoutMs(), device);
     }
 
-    private List<LinkResult> checkLinks(LinkChecker checker, Map<String, List<LinkExtractor.Occurrence>> sources, String targetHost) throws Exception {
+    private List<LinkResult> checkLinks(LinkChecker checker, Map<String, List<LinkExtractor.Occurrence>> sources) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(cfg.threads());
         try {
             List<Future<LinkResult>> futures = new ArrayList<>();
             for (Map.Entry<String, List<LinkExtractor.Occurrence>> e : sources.entrySet()) {
-                boolean internal = canonicalHost(e.getKey()).equals(targetHost);
-                futures.add(pool.submit(() -> checker.check(e.getKey(), e.getValue().get(0).page(), internal)));
+                // Only site hosts get here (see HostScope), so every link counts as internal.
+                futures.add(pool.submit(() -> checker.check(e.getKey(), e.getValue().get(0).page(), true)));
             }
             List<LinkResult> out = new ArrayList<>();
             for (Future<LinkResult> f : futures) out.add(f.get());
@@ -273,10 +310,5 @@ public final class Scanner {
             }
         });
         return out;
-    }
-
-    static String canonicalHost(String url) {
-        String h = LinkExtractor.host(url);
-        return h.startsWith("www.") ? h.substring(4) : h;
     }
 }

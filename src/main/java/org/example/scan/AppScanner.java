@@ -64,7 +64,7 @@ public final class AppScanner {
     public AppScanner(LinkChecker checker, ScanConfig cfg) {
         this.checker = checker;
         this.cfg = cfg;
-        this.brandHost = Scanner.canonicalHost(cfg.url());
+        this.brandHost = HostScope.root(cfg.url());
     }
 
     /** @param dir a folder holding .apk/.ipa files, or a single build file */
@@ -142,6 +142,11 @@ public final class AppScanner {
                 .withDetails(whereFound(name, Set.of(hit[1])), null)));
 
         List<String> toCheck = firstParty.stream().filter(u -> !u.contains("%s") && !u.contains("%d") && !u.contains("%1$")).toList();
+        if (cfg.device() != null) {
+            notes.add(name + ": " + toCheck.size() + " first-party URL(s) found in the build were not probed from this computer. "
+                    + "API traffic is taken from the emulator run instead.");
+            toCheck = List.of();
+        }
         if (toCheck.size() > MAX_ENDPOINTS) {
             notes.add(name + ": " + toCheck.size() + " first-party URLs found, probed the first " + MAX_ENDPOINTS + ".");
             toCheck = toCheck.subList(0, MAX_ENDPOINTS);
@@ -172,6 +177,22 @@ public final class AppScanner {
         if (r.errorType() == null && r.status() >= 400 && r.status() < 500 && sev == Severity.HIGH) sev = Severity.MEDIUM;
         return new Finding(sev, "APP", "App endpoint unhealthy: " + f.title().replaceFirst("^[^:]*: ", ""),
                 f.url(), file, evidence, f.rootCause(), f.recommendation());
+    }
+
+    /** Package, minSdk and native ABIs of an APK. */
+    public record ApkInfo(String packageName, String minSdk, Set<String> abis) {
+    }
+
+    public static ApkInfo apkInfo(Path apkFile) throws Exception {
+        Set<String> abis = new TreeSet<>();
+        try (ZipFile zip = new ZipFile(apkFile.toFile())) {
+            zip.stream().map(ZipEntry::getName).filter(n -> n.startsWith("lib/") && n.indexOf('/', 4) > 0)
+                    .forEach(n -> abis.add(n.substring(4, n.indexOf('/', 4))));
+        }
+        try (ApkFile apk = new ApkFile(apkFile.toFile())) {
+            ApkMeta m = apk.getApkMeta();
+            return new ApkInfo(m.getPackageName(), m.getMinSdkVersion(), abis);
+        }
     }
 
     /** Reads only the web deep-link rules of every APK in a file or folder, without probing anything. */
@@ -216,7 +237,7 @@ public final class AppScanner {
     }
 
     private boolean isFirstParty(String host) {
-        return host.equals(brandHost) || host.endsWith("." + brandHost);
+        return HostScope.allowsHost(host, org.example.model.Platform.APP, brandHost);
     }
 
     private void inspectManifest(Path file, String name, StringBuilder info, List<Finding> findings,

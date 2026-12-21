@@ -31,6 +31,11 @@ public final class ReportGenerator {
         Files.writeString(md, markdown(r, summary, aiUsed));
 
         ObjectNode node = MAPPER.valueToTree(r);
+        var fNodes = node.withArray("findings");
+        for (int i = 0; i < r.findings().size() && i < fNodes.size(); i++) {
+            var arr = ((ObjectNode) fNodes.get(i)).putArray("reproduce");
+            Repro.commands(r.findings().get(i)).forEach(arr::add);
+        }
         node.put("summary", summary);
         node.put("aiUsed", aiUsed);
         ObjectNode guide = node.putObject("severityGuide");
@@ -115,6 +120,14 @@ public final class ReportGenerator {
                     if (f.screenshot() != null) {
                         sb.append("   - Screenshot: [").append(f.screenshot()).append("](").append(f.screenshot()).append(")\n");
                     }
+                    if (f.deviceScreenshot() != null) {
+                        sb.append("   - Opened on device: [").append(f.deviceScreenshot()).append("](").append(f.deviceScreenshot()).append(")\n");
+                    }
+                    List<String> repro = Repro.commands(f);
+                    if (!repro.isEmpty()) {
+                        sb.append("   - Check it yourself:\n");
+                        repro.forEach(c -> sb.append("     - `").append(c).append("`\n"));
+                    }
                     sb.append("   - Root cause: ").append(esc(f.rootCause())).append('\n');
                     sb.append("   - Fix: ").append(esc(f.recommendation())).append("\n\n");
                 }
@@ -125,7 +138,7 @@ public final class ReportGenerator {
             sb.append("## Captured API calls\n\n| Platform | Method | URL | Status | Time (ms) | Content-Type |\n|---|---|---|---|---|---|\n");
             for (ApiCall c : r.apiCalls()) {
                 sb.append("| ").append(c.platform() == null ? "-" : c.platform().label()).append(" | ").append(c.method()).append(" | `").append(c.url()).append("` | ")
-                        .append(c.failure() != null ? "FAILED" : String.valueOf(c.status())).append(" | ")
+                        .append(c.failure() != null ? "FAILED" : c.status() > 0 ? String.valueOf(c.status()) : "HTTPS (status not visible)").append(" | ")
                         .append(c.durationMs() < 0 ? "-" : String.valueOf(c.durationMs())).append(" | ")
                         .append(c.contentType() == null ? "-" : esc(c.contentType())).append(" |\n");
             }

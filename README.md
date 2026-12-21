@@ -76,3 +76,49 @@ Notes:
 
 ## Products that open only in the app
 Some product pages exist only in the app and return 404 on web. The agent reads the deep links registered in the Android manifest (even with `--only web`). A failing web URL that matches one is reported as `APP_ONLY`, severity LOW, with advice to confirm in the app and add a web fallback. Links to app stores and deep-link services (Play Store, App Store, onelink, branch) are reported as `APP_LINK`, LOW. Without a build in `app/`, the report notes that some 4xx links may be app-only.
+
+## Selenium + TestNG tests
+The same checks are also available as a Selenium WebDriver (Chrome) + TestNG suite, so they show up as pass/fail tests in IntelliJ, Maven and CI. The tests reuse the agent's classes (link checker, API validator, root-cause rules, app scanner), so messages match the main report.
+
+| Suite file | Runs |
+|---|---|
+| `testng-web.xml` | desktop Chrome: page load, broken links, API traffic |
+| `testng-mobile.xml` | Chrome with Pixel 7 emulation: the same, plus viewport and horizontal-scroll checks |
+| `testng-app.xml` | the `.apk` in `app/`: one test per finding |
+| `testng-device.xml` | installs the `.apk` on an emulator or phone, launches it, sends random UI events (see below) |
+| `testng-all.xml` | web, mobile web and app (default; the device run is separate because it boots an emulator) |
+
+```
+mvn test -DskipTests=false                                   # everything, https://www.snapdeal.com
+mvn test -DskipTests=false -Dsuite=testng-web.xml            # web only
+mvn test -DskipTests=false -Dsuite=testng-app.xml            # app only
+mvn test -DskipTests=false -Dtarget.url=https://example.com -Dfail.on=HIGH
+```
+Options (`-D`): `target.url`, `app.path` (file or folder), `fail.on` (CRITICAL, HIGH, MEDIUM, LOW; default MEDIUM, tests fail at that severity or worse and lower ones are only logged), `slow.ms`, `max.links`, `headless=false` to watch the browser.
+Tests are skipped by default (`skipTests=true`) so `mvn package` stays fast and offline. Chrome must be installed; Selenium Manager downloads the matching driver.
+Results: `target/surefire-reports/index.html` (TestNG report), failure screenshots in `target/selenium-screenshots/`.
+Details: every link is its own test (broken ones name the element that holds them), every XHR/fetch call is its own test (with the calling script), links the Android build claims as deep links are skipped as "possibly app-only", and API traffic is read from Chrome's performance log.
+
+## Running the app on an emulator or phone
+`./scan.sh device` (or `--device` / `--only device`) installs the `.apk` from `app/` on an Android emulator or phone and runs it. It needs the Android SDK (`ANDROID_HOME`, or the default Android Studio location). Nothing else to install: it only uses `adb` and the emulator.
+
+1. Uses a running emulator or connected phone. If none, it starts an AVD (`--avd NAME`, default the first one found, headless unless `--emu-window`).
+2. Installs with `adb install -r -g` and explains failures: wrong CPU (ABI), minSdk higher than the device, signature or version conflicts, no storage.
+3. Launches the app, waits `--settle-sec` seconds, takes a screenshot, and reads logcat and the screen for crashes, ANRs, "keeps stopping" dialogs and error screens. Cold start time is measured.
+4. Sends `--monkey N` random UI events (default 100) and checks again.
+5. On an emulator the agent points the device at a local recording proxy. HTTPS is tunnelled and not decrypted, so it records which hosts the app contacted, whether each connection worked, and any plain-HTTP requests with their status. Unreachable hosts become findings with the usual root-cause text.
+
+Safety: the proxy setting is restored afterwards. The app is uninstalled and the emulator shut down only if the agent started that emulator; a device or emulator you already had running keeps the app installed. Emulator timings are slower than a phone (especially for ARM builds on an x86 emulator), so check slow starts on a real device. HTTPS responses are not inspected, so status codes of HTTPS calls are not visible.
+TestNG: `mvn test -DskipTests=false -Dsuite=testng-device.xml [-Ddevice.avd=Pixel] [-Ddevice.serial=emulator-5554]`.
+
+## Appium (app on an emulator, same capabilities as Appium Inspector)
+`src/test/resources/appium/snapdeal-android.json` holds the session capabilities in Appium Inspector's JSON format. Paste a saved Inspector session over it to change device, AVD or app. `"${app.path}"` is replaced by the first `.apk` in `app/` (or `-Dapp.path=...`). Two capabilities were added to the original set, `appium:avdLaunchTimeout` and `appium:avdReadyTimeout` (4 minutes), so Appium can wait for a cold emulator boot.
+
+```
+export ANDROID_HOME=$HOME/Library/Android/sdk     # the Appium server must see the SDK
+appium                                            # terminal 1 (UiAutomator2 driver installed)
+mvn test -DskipTests=false -Dsuite=testng-appium.xml   # terminal 2
+```
+The emulator can already be running (start it from Android Studio > Device Manager) or Appium starts it from `appium:avd`. Overrides: `-Dappium.url=http://127.0.0.1:4723`, `-Dappium.caps=<file>`, `-Dcap.appium:avd=Pixel`, `-Dcap.appium:platformVersion=14`, `-Dappium.tabs="Home,Category,My Cart"`.
+Tests: the app is in the foreground after launch, no crash or "not responding" dialog, each expected tab is visible, each tab opens without crashing the app, no crash in logcat. Screenshots go to `target/appium-screenshots/`. If the Appium server is not running, the suite is skipped with a message.
+Notes: `appium:platformVersion` is informational for emulators started by AVD name, so keep it equal to the AVD's real Android version. `noReset=false` clears app data at the start of every session.

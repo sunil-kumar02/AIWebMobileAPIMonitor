@@ -77,8 +77,16 @@ final class HtmlReport {
         h.append("</tbody></table></section>\n");
 
         if (!r.appBuilds().isEmpty()) {
-            h.append("<section class=\"APP-box\"><h2>App builds</h2><ul>");
-            r.appBuilds().forEach(b -> h.append("<li>").append(e(b.replace("**", ""))).append("</li>"));
+            h.append("<section class=\"APP-box\"><h2>App builds and device runs</h2><ul>");
+            r.appBuilds().forEach(b -> {
+                h.append("<li>").append(e(b.replace("**", "")));
+                java.util.regex.Matcher m = Pattern.compile("screenshots/device/[\\w.-]+\\.png").matcher(b);
+                while (m.find()) {
+                    h.append("<div><a href=\"").append(e(m.group())).append("\" target=\"_blank\" rel=\"noopener\"><img class=\"devshot\" src=\"")
+                            .append(e(m.group())).append("\" alt=\"Device screenshot\"></a></div>");
+                }
+                h.append("</li>");
+            });
             h.append("</ul></section>\n");
         }
 
@@ -106,7 +114,7 @@ final class HtmlReport {
                 boolean bad = c.failure() != null || c.status() >= 400;
                 h.append("<tr><td>").append(c.platform() == null ? "-" : e(c.platform().label())).append("</td><td>")
                         .append(e(c.method())).append("</td><td class=\"url\">").append(e(c.url())).append("</td><td><span class=\"pill ")
-                        .append(bad ? "bad" : "good").append("\">").append(c.failure() != null ? "FAILED" : String.valueOf(c.status()))
+                        .append(bad ? "bad" : "good").append("\">").append(c.failure() != null ? "FAILED" : c.status() > 0 ? String.valueOf(c.status()) : "HTTPS")
                         .append("</span></td><td>").append(c.durationMs() < 0 ? "-" : String.valueOf(c.durationMs()))
                         .append("</td><td class=\"url\">").append(c.initiator() == null ? "-" : e(c.initiator())).append("</td></tr>");
             }
@@ -141,6 +149,16 @@ final class HtmlReport {
             row(h, "Screenshot", "<a href=\"" + e(f.screenshot()) + "\" target=\"_blank\" rel=\"noopener\"><img src=\""
                     + e(f.screenshot()) + "\" alt=\"Screenshot\"></a><div class=\"hint\">Problem element is outlined in red and highlighted in yellow.</div>");
         }
+        if (f.deviceScreenshot() != null && SHOT_PATH.matcher(f.deviceScreenshot()).matches()) {
+            row(h, "Opened on device", "<a href=\"" + e(f.deviceScreenshot()) + "\" target=\"_blank\" rel=\"noopener\"><img src=\""
+                    + e(f.deviceScreenshot()) + "\" alt=\"Device screenshot\"></a><div class=\"hint\">What the emulator/phone showed when this URL was opened. snapdeal.com links open in the Snapdeal app (it claims them); other links open in Chrome. A blank Chrome page usually means an empty response.</div>");
+        }
+        List<String> repro = Repro.commands(f);
+        if (!repro.isEmpty()) {
+            StringBuilder c = new StringBuilder();
+            repro.forEach(x -> c.append("<div class=\"loc\"><code>").append(e(x)).append("</code></div>"));
+            row(h, "Check it yourself", c.toString());
+        }
         h.append("</dl></article>");
     }
 
@@ -166,7 +184,7 @@ final class HtmlReport {
 
     private static final String CSS = """
             :root{--CRITICAL:#b3123b;--HIGH:#ef4444;--MEDIUM:#f59e0b;--LOW:#3b82f6;--good:#10b981;--bad:#ef4444;
-            --WEB:#4f46e5;--MOBILE_WEB:#9333ea;--APP:#0d9488;--text:#1b2236;--muted:#6b7590;--line:#e3e7f2;--bg:#f3f5fb}
+            --WEB:#4f46e5;--MOBILE_WEB:#9333ea;--APP:#0d9488;--DEVICE:#e11d73;--text:#1b2236;--muted:#6b7590;--line:#e3e7f2;--bg:#f3f5fb}
             *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
             .wrap{max-width:1100px;margin:0 auto;padding:0 24px}
             .cover{background:linear-gradient(120deg,#4f46e5,#06b6d4);color:#fff;padding:44px 0 36px}
@@ -204,10 +222,10 @@ final class HtmlReport {
             td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}
             tbody tr:nth-child(even){background:#f8f9fe}
             .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--WEB)}
-            .dot.MOBILE_WEB{background:var(--MOBILE_WEB)}.dot.APP{background:var(--APP)}
-            .platform{border-top:8px solid var(--WEB)}.platform.MOBILE_WEB{border-top-color:var(--MOBILE_WEB)}.platform.APP{border-top-color:var(--APP)}
+            .dot.MOBILE_WEB{background:var(--MOBILE_WEB)}.dot.APP{background:var(--APP)}.dot.DEVICE{background:var(--DEVICE)}
+            .platform{border-top:8px solid var(--WEB)}.platform.MOBILE_WEB{border-top-color:var(--MOBILE_WEB)}.platform.APP{border-top-color:var(--APP)}.platform.DEVICE{border-top-color:var(--DEVICE)}
             .platform .ptitle{border-color:var(--WEB);font-size:22px}
-            .platform.MOBILE_WEB .ptitle{border-color:var(--MOBILE_WEB)}.platform.APP .ptitle{border-color:var(--APP)}
+            .platform.MOBILE_WEB .ptitle{border-color:var(--MOBILE_WEB)}.platform.APP .ptitle{border-color:var(--APP)}.platform.DEVICE .ptitle{border-color:var(--DEVICE)}
             .stitle{margin:18px 0 8px;padding:5px 12px;border-radius:8px;color:#fff;font-size:14px;letter-spacing:1px;display:inline-block}
             .stitle small{color:#fff;opacity:.85}
             .stitle.CRITICAL{background:var(--CRITICAL)}.stitle.HIGH{background:var(--HIGH)}.stitle.MEDIUM{background:var(--MEDIUM)}.stitle.LOW{background:var(--LOW)}
@@ -223,6 +241,7 @@ final class HtmlReport {
             .url{font:12.5px ui-monospace,Menlo,Consolas,monospace}
             .loc{background:#eef6ff;border-left:3px solid #06b6d4;padding:5px 9px;border-radius:4px;margin:3px 0;font:12px ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
             .fix{background:#ecfdf5;border-left:3px solid var(--good);padding:5px 9px;border-radius:4px}
+            .devshot{max-width:260px;border:1px solid var(--line);border-radius:12px;margin-top:6px}
             dd img{max-width:100%;width:520px;border:1px solid var(--line);border-radius:8px}.hint{font-size:12px;color:var(--muted)}
             .pill{color:#fff;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}.pill.good{background:var(--good)}.pill.bad{background:var(--bad)}
             .empty{background:#ecfdf5;color:#047857;padding:16px;border-radius:10px;text-align:center;font-weight:600}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="App build health" verbose="1">
+    <listeners><listener class-name="org.example.selenium.ScreenshotListener"/></listeners>
+    <test name="App build">
+        <classes>
+            <class name="org.example.selenium.AppBuildTest"/>
+        </classes>
+    </test>
+</suite>

@@ -3,7 +3,7 @@ package org.example.model;
 /** Severity levels, ordered from most to least urgent. The text here is the single source for every report. */
 public enum Severity {
     CRITICAL("Fix now",
-            "The site or a page cannot be opened at all, so everything on it is down."),
+            "The site or a page cannot be opened at all, or the app crashes on launch, so everything behind it is down."),
     HIGH("Fix first",
             "A feature users rely on is broken right now: an internal page or asset returns 404/5xx, an API call fails or "
                     + "returns a server error, a response breaks its contract (invalid JSON or schema), one host fails across many URLs, "

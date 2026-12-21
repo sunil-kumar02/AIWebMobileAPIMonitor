@@ -127,7 +127,7 @@
   "use strict";
   var SEV = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
   var WEIGHT = { CRITICAL: 25, HIGH: 8, MEDIUM: 3, LOW: 1 };
-  var PLATFORM = { WEB: "Web (desktop)", MOBILE_WEB: "Mobile web", APP: "Mobile app build" };
+  var PLATFORM = { WEB: "Web (desktop)", MOBILE_WEB: "Mobile web", APP: "Mobile app build", DEVICE: "App on emulator/device" };
   var state, R;
 
   // Report data comes from scanned sites: it is only ever inserted as text, never as HTML.
@@ -278,7 +278,7 @@
 
     var tabs = el("div", null, "tabs");
     [["findings", "Findings (" + f.length + ")"], ["api", "API calls (" + (R.apiCalls || []).length + ")"],
-     ["links", "Links (" + (R.links || []).length + ")"], ["builds", "App builds (" + (R.appBuilds || []).length + ")"],
+     ["links", "Links (" + (R.links || []).length + ")"], ["builds", "App builds / device (" + (R.appBuilds || []).length + ")"],
      ["notes", "Notes (" + (R.notes || []).length + ")"]].forEach(function (t) {
       var b = el("button", t[1], "tab" + (state.tab === t[0] ? " active" : ""));
       b.addEventListener("click", function () { state.tab = t[0]; render(); });
@@ -449,7 +449,7 @@
       listHost.appendChild(add(el("div", null, "panel"), sortable(["Platform", "Method", "URL", "Status", "Time (ms)", "Called from"],
         calls.map(function (c) {
           var bad = c.failure || c.status >= 400;
-          var st = el("span", c.failure ? "FAILED" : c.status, "pill"); st.style.setProperty("--c", bad ? color("HIGH") : color("ok"));
+          var st = el("span", c.failure ? "FAILED" : c.status > 0 ? c.status : "HTTPS", "pill"); st.style.setProperty("--c", bad ? color("HIGH") : color("ok"));
           return { cells: [label(c.platform), c.method, el("span", c.url, "url"), st, timeCell(c.durationMs), c.initiator || "-"],
                    keys: [label(c.platform), c.method, c.url, c.failure ? 999 : c.status, c.durationMs, c.initiator || ""] };
         }))));
@@ -536,6 +536,16 @@
       img.addEventListener("click", function () { zoom(x.screenshot); });
       row("Screenshot", add(el("div"), img, el("div", "Problem element is outlined in red and highlighted in yellow.", "tag")));
     }
+    if (x.deviceScreenshot && /^screenshots\/[a-z_]+\/[\w.-]+\.png$/.test(x.deviceScreenshot)) {
+      var dimg = el("img", null, "shot", { src: x.deviceScreenshot, alt: "Device screenshot for " + x.title, loading: "lazy", title: "Click to enlarge" });
+      dimg.addEventListener("click", function () { zoom(x.deviceScreenshot); });
+      row("Opened on device", add(el("div"), dimg, el("div", "What the emulator/phone showed when this URL was opened. snapdeal.com links open in the Snapdeal app (it claims them); other links open in Chrome. A blank Chrome page usually means an empty response.", "tag")));
+    }
+    if (x.reproduce && x.reproduce.length) {
+      var rw = el("div");
+      x.reproduce.forEach(function (c) { rw.appendChild(el("div", c, "loc")); });
+      row("Check it yourself", rw);
+    }
     body.appendChild(kv);
     return add(d, s, body);
   }
@@ -553,7 +563,7 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
   function exportCsv() {
-    var cols = ["platform", "severity", "category", "title", "url", "sourcePage", "evidence", "rootCause", "recommendation", "locations", "screenshot"];
+    var cols = ["platform", "severity", "category", "title", "url", "sourcePage", "evidence", "rootCause", "recommendation", "locations", "screenshot", "deviceScreenshot"];
     var rows = [cols.join(",")];
     (R.findings || []).forEach(function (f) { rows.push(cols.map(function (c) { return csvCell(f[c]); }).join(",")); });
     var a = el("a", null, null, { href: URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" })), download: "findings.csv" });

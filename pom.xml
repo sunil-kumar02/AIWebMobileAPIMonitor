@@ -13,6 +13,16 @@
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <jackson.version>2.17.2</jackson.version>
+        <!-- Selenium tests open real browsers and the network, so they are off by default.
+             Run them with: mvn test -DskipTests=false [-Dsuite=testng-web.xml] [-Dtarget.url=...] -->
+        <skipTests>true</skipTests>
+        <suite>testng-all.xml</suite>
+        <target.url>https://www.snapdeal.com</target.url>
+        <app.path>app</app.path>
+        <fail.on>MEDIUM</fail.on>
+        <slow.ms>1500</slow.ms>
+        <max.links>300</max.links>
+        <headless>true</headless>
     </properties>
 
     <dependencies>
@@ -42,9 +52,21 @@
             <version>1.48.0</version>
         </dependency>
         <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>5.10.3</version>
+            <groupId>org.seleniumhq.selenium</groupId>
+            <artifactId>selenium-java</artifactId>
+            <version>4.35.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.appium</groupId>
+            <artifactId>java-client</artifactId>
+            <version>10.0.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testng</groupId>
+            <artifactId>testng</artifactId>
+            <version>7.10.2</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -55,6 +77,19 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.3.1</version>
+                <configuration>
+                    <suiteXmlFiles>
+                        <suiteXmlFile>src/test/resources/${suite}</suiteXmlFile>
+                    </suiteXmlFiles>
+                    <systemPropertyVariables>
+                        <target.url>${target.url}</target.url>
+                        <app.path>${app.path}</app.path>
+                        <fail.on>${fail.on}</fail.on>
+                        <slow.ms>${slow.ms}</slow.ms>
+                        <max.links>${max.links}</max.links>
+                        <headless>${headless}</headless>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

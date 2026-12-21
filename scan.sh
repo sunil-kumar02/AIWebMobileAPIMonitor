@@ -3,6 +3,7 @@
 #   ./scan.sh app                         check only the build in ./app
 #   ./scan.sh web                         check only the desktop website
 #   ./scan.sh mobile                      check only the mobile website
+#   ./scan.sh device                      install and run the app on an emulator/phone (needs Android SDK)
 #   ./scan.sh all https://www.snapdeal.com --max-pages 3
 # Uses Maven if installed; otherwise compiles with javac against the jars in ~/.m2
 # (run "Reload Maven project" in IntelliJ once so those jars are downloaded). Needs JDK 17+.
@@ -12,9 +13,9 @@ cd "$(dirname "$0")"
 section="${1:-all}"
 [ $# -gt 0 ] && shift
 case "$section" in
-  app|web|mobile) only=(--only "$section") ;;
+  app|web|mobile|device) only=(--only "$section") ;;
   all) only=() ;;
-  *) echo "First argument must be app, web, mobile or all (got '$section')" >&2; exit 2 ;;
+  *) echo "First argument must be app, web, mobile, device or all (got '$section')" >&2; exit 2 ;;
 esac
 
 if command -v mvn >/dev/null 2>&1; then
